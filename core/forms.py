@@ -8,6 +8,10 @@ from django.utils.translation import gettext_lazy as _
 from .models import OrganizationUser, Question, Choice
 
 
+def minimum_choice_count(question_type, min_value, max_value):
+    return 1 if question_type == "multiple" and (min_value, max_value) == (0, 1) else 2
+
+
 class OrganizationAuthenticationForm(AuthenticationForm):
     """
     Authentication form that allows login only for users bound to an organization.
@@ -54,11 +58,6 @@ class PollCreationForm(forms.Form):
                 raise ValidationError(_(f"Вопрос №{idx + 1} не заполнен."), code="empty_question")
 
             choices = [c.strip() for c in choices_raw if str(c).strip()]
-            if len(choices) < 2:
-                raise ValidationError(
-                    _(f"Для вопроса №{idx + 1} добавьте минимум два варианта ответа."),
-                    code="not_enough_choices",
-                )
 
             if q_type not in ("question", "multiple"):
                 raise ValidationError(_(f"Неверный тип вопроса №{idx + 1}."), code="invalid_type")
@@ -81,14 +80,24 @@ class PollCreationForm(forms.Form):
                         _(f"Проверьте диапазон мультивыбора в вопросе №{idx + 1}."),
                         code="invalid_range",
                     )
-                if max_value > len(choices):
-                    raise ValidationError(
-                        _(
-                            f"Максимум ответов в вопросе №{idx + 1} "
-                            "не может превышать количество вариантов."
-                        ),
-                        code="invalid_max",
-                    )
+
+            required_choices = minimum_choice_count(q_type, min_value, max_value)
+            if len(choices) < required_choices:
+                message = (
+                    _(f"Для вопроса №{idx + 1} добавьте хотя бы один вариант ответа.")
+                    if required_choices == 1
+                    else _(f"Для вопроса №{idx + 1} добавьте минимум два варианта ответа.")
+                )
+                raise ValidationError(message, code="not_enough_choices")
+
+            if q_type == "multiple" and max_value > len(choices):
+                raise ValidationError(
+                    _(
+                        f"Максимум ответов в вопросе №{idx + 1} "
+                        "не может превышать количество вариантов."
+                    ),
+                    code="invalid_max",
+                )
 
             normalized_questions.append(
                 {

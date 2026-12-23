@@ -727,7 +727,7 @@
             editorState = {
                 question: card.querySelector(".question-text")?.textContent || "",
                 type:     card.dataset.questionType || "question",
-                min:      parseInt(card.dataset.questionMin) || 1,
+                min:      parseInt(card.dataset.questionMin || "1", 10),
                 max:      parseInt(card.dataset.questionMax) || 1,
                 choices:  choices.length ? choices : ["", ""],
             };
@@ -847,7 +847,11 @@
         const q = editorState;
         const choices = q.choices.filter(c => c && c.trim());
         if (!q.question.trim()) { showModalError("Введите текст вопроса"); return; }
-        if (choices.length < 2) { showModalError("Нужно минимум 2 варианта ответа"); return; }
+        const requiredChoices = q.type === "multiple" && q.min === 0 && q.max === 1 ? 1 : 2;
+        if (choices.length < requiredChoices) {
+            showModalError(requiredChoices === 1 ? "Нужен хотя бы один вариант ответа" : "Нужно минимум 2 варианта ответа");
+            return;
+        }
 
         const saveBtn = document.getElementById("questionModalSaveBtn");
         saveBtn.disabled = true;

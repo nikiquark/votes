@@ -112,8 +112,8 @@
                         </table>
                     </div>
 
-                    <input type="hidden" name="questions_data" id="id_questions_data">
-                    <input type="hidden" name="participants_data" id="id_participants_data">
+                    {{ form.questions_data }}
+                    {{ form.participants_data }}
 
                     <div class="d-flex justify-content-end gap-2">
                         <a class="btn btn-outline-secondary" href="{% url 'core:landing' %}">Отмена</a>
@@ -130,7 +130,7 @@
             <div class="card-body">
                 <h6 class="text-muted text-uppercase mb-3">Подсказки</h6>
                 <ul class="list-unstyled small text-muted mb-0">
-                    <li class="mb-2">— Добавьте минимум два варианта ответа к каждому вопросу.</li>
+                    <li class="mb-2">— Добавьте минимум два варианта ответа. Для мультивыбора от 0 до 1 достаточно одного.</li>
                     <li class="mb-2">— Для мультивыбора задайте границы «от» и «до».</li>
                     <li>— Участников можно добавить вручную или загрузить из файла.</li>
                 </ul>
@@ -142,13 +142,28 @@
 <script>
     (function () {
         const formEl = document.getElementById("pollForm");
+        const titleInput = document.getElementById("titleInput");
         const questionsContainer = document.getElementById("questionsContainer");
         const participantsTableBody = document.querySelector("#participantsTable tbody");
         const questionsInput = document.getElementById("id_questions_data");
         const participantsInput = document.getElementById("id_participants_data");
 
-        let questions = [newQuestion()];
-        let participants = [];
+        const questions = readRows(questionsInput).map((question) => ({
+            ...newQuestion(),
+            ...question,
+            choices: Array.isArray(question.choices) && question.choices.length ? question.choices : [""],
+        }));
+        if (!questions.length) questions.push(newQuestion());
+        let participants = readRows(participantsInput);
+
+        function readRows(input) {
+            try {
+                const rows = JSON.parse(input.value || "[]");
+                return Array.isArray(rows) ? rows.filter((row) => row && typeof row === "object") : [];
+            } catch {
+                return [];
+            }
+        }
 
         function newQuestion() {
             return { question: "", choices: [""], type: "question", min: 1, max: 1 };
@@ -229,11 +244,11 @@
                     row.innerHTML = `
                         <div class="col-6">
                             <label class="form-label small mb-1" for="min-${qIdx}">Минимум</label>
-                            <input id="min-${qIdx}" type="number" min="0" class="form-control" value="${q.min}">
+                            <input id="min-${qIdx}" type="number" min="0" class="form-control" value="${escapeAttr(q.min)}">
                         </div>
                         <div class="col-6">
                             <label class="form-label small mb-1" for="max-${qIdx}">Максимум</label>
-                            <input id="max-${qIdx}" type="number" min="1" class="form-control" value="${q.max}">
+                            <input id="max-${qIdx}" type="number" min="1" class="form-control" value="${escapeAttr(q.max)}">
                         </div>
                     `;
                     row.querySelector(`#min-${qIdx}`).addEventListener("input", (e) => {
@@ -377,18 +392,18 @@
             renderQuestions();
         });
 
-        formEl.addEventListener("submit", () => {
-            questionsInput.value = JSON.stringify(questions.map((q) => ({
-                question: q.question || "",
-                type: q.type,
-                min: q.type === "multiple" ? Math.max(0, parseInt(q.min) || 0) : 1,
-                max: q.type === "multiple" ? Math.max(1, parseInt(q.max) || 1) : 1,
-                choices: q.choices.filter((c) => c && c.trim()),
-            })));
-            participantsInput.value = JSON.stringify(participants.map((p) => ({
-                name: p.name || "",
-                email: (p.email || "").toLowerCase(),
-            })));
+        titleInput.addEventListener("input", () => titleInput.setCustomValidity(""));
+
+        formEl.addEventListener("submit", (event) => {
+            if (!titleInput.value.trim()) {
+                event.preventDefault();
+                titleInput.setCustomValidity("Укажите тему опроса.");
+                titleInput.reportValidity();
+                return;
+            }
+
+            questionsInput.value = JSON.stringify(questions);
+            participantsInput.value = JSON.stringify(participants);
         });
 
         renderQuestions();

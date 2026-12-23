@@ -14,6 +14,7 @@ from django.utils import timezone
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -78,6 +79,52 @@ class LoginPageTests(SeleniumTestCase):
 
         self.wait().until(lambda d: "Сервис для голосования" not in d.title or True)
         self.assertIn(reverse("core:login"), self.driver.current_url)
+
+
+class PollCreationTests(SeleniumTestCase):
+    def test_validation_errors_keep_entered_poll_data(self):
+        creator = create_org_user(username="poll_creator", email="creator@example.com")
+        self.login_as(creator.user)
+        self.open("core:create")
+
+        title = (By.ID, "titleInput")
+        question = (By.CSS_SELECTOR, '#questionsContainer input[placeholder="Текст вопроса"]')
+        choices = (By.CSS_SELECTOR, '#questionsContainer input[placeholder="Вариант ответа"]')
+        participant = (By.CSS_SELECTOR, '#participantsTable input[placeholder="Имя"]')
+        email = (By.CSS_SELECTOR, '#participantsTable input[type="email"]')
+        submit = (By.CSS_SELECTOR, '#pollForm button[type="submit"]')
+
+        question_input = self.driver.find_element(*question)
+        question_input.send_keys("Любимый цвет?")
+        self.driver.find_element(*choices).send_keys('Красный & "белый"')
+        self.driver.find_element(By.ID, "addParticipantBtn").click()
+        self.driver.find_element(*participant).send_keys("Алексей")
+        self.driver.find_element(*email).send_keys("Alex@example.com")
+
+        self.driver.find_element(*title).send_keys("   ")
+        self.driver.find_element(*submit).send_keys(Keys.ENTER)
+        self.assertEqual(self.driver.find_element(*title).get_property("validationMessage"), "Укажите тему опроса.")
+        self.assertEqual(question_input.get_property("value"), "Любимый цвет?")
+        self.assertFalse(Poll.objects.filter(creator=creator).exists())
+
+        self.driver.find_element(*title).send_keys("Цвета")
+        self.driver.find_element(*submit).send_keys(Keys.ENTER)
+        self.wait().until(EC.staleness_of(question_input))
+        self.assertEqual(self.driver.find_element(*question).get_property("value"), "Любимый цвет?")
+        self.assertEqual(self.driver.find_element(*choices).get_property("value"), 'Красный & "белый"')
+        self.assertEqual(self.driver.find_element(*participant).get_property("value"), "Алексей")
+        self.assertEqual(self.driver.find_element(*email).get_property("value"), "Alex@example.com")
+        self.assertFalse(Poll.objects.filter(creator=creator).exists())
+
+        self.driver.find_element(By.XPATH, '//button[text()="Добавить вариант"]').click()
+        self.driver.find_elements(*choices)[1].send_keys("Синий")
+        create_url = self.driver.current_url
+        self.driver.find_element(*submit).send_keys(Keys.ENTER)
+        self.wait().until(EC.url_changes(create_url))
+        poll = Poll.objects.get(creator=creator, title="Цвета")
+        self.assertEqual(self.driver.current_url, self.live_server_url + reverse("core:history_detail", kwargs={"pk": poll.pk}))
+        self.assertEqual(poll.questions.get().choices.count(), 2)
+        self.assertEqual(poll.members.get().email, "alex@example.com")
 
 
 class PollAdminButtonsTests(SeleniumTestCase):

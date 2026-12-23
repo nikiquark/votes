@@ -23,7 +23,13 @@ from django.views.generic import FormView, TemplateView, ListView, DetailView
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404
 
-from .forms import OrganizationAuthenticationForm, PollCreationForm, CustomPasswordChangeForm, VoteForm
+from .forms import (
+    CustomPasswordChangeForm,
+    OrganizationAuthenticationForm,
+    PollCreationForm,
+    VoteForm,
+    minimum_choice_count,
+)
 from .models import Choice, Poll, PollUser, Question, OrganizationUser, UserChoice
 from .help import send_to_user
 
@@ -833,6 +839,27 @@ class ParticipantDetailView(LoginRequiredMixin, View):
         return JsonResponse({"ok": True})
 
 
+def _question_choice_limits(data, question_type, choice_count):
+    q_min = q_max = 1
+    if question_type == "multiple":
+        try:
+            q_min = max(0, int(data.get("min") or 0))
+            q_max = max(1, int(data.get("max") or 1))
+        except (TypeError, ValueError):
+            return None, None, "Мин/макс для вопроса должны быть числами"
+
+    required_choices = minimum_choice_count(question_type, q_min, q_max)
+    if choice_count < required_choices:
+        error = (
+            "Нужен хотя бы один вариант ответа"
+            if required_choices == 1
+            else "Нужно минимум 2 варианта ответа"
+        )
+        return None, None, error
+
+    return q_min, min(q_max, choice_count), None
+
+
 class QuestionView(LoginRequiredMixin, View):
     """POST — add a question to a WAITING poll."""
     login_url = reverse_lazy("core:login")
@@ -852,11 +879,9 @@ class QuestionView(LoginRequiredMixin, View):
 
         if not text:
             return JsonResponse({"error": "Текст вопроса обязателен"}, status=400)
-        if len(choices_raw) < 2:
-            return JsonResponse({"error": "Нужно минимум 2 варианта ответа"}, status=400)
-
-        q_min = max(0, int(data.get("min") or 0)) if q_type == "multiple" else 1
-        q_max = min(max(1, int(data.get("max") or 1)), len(choices_raw)) if q_type == "multiple" else 1
+        q_min, q_max, error = _question_choice_limits(data, q_type, len(choices_raw))
+        if error:
+            return JsonResponse({"error": error}, status=400)
 
         with transaction.atomic():
             question = Question.objects.create(poll=poll, text=text, type=q_type, min=q_min, max=q_max)
@@ -894,11 +919,9 @@ class QuestionDetailView(LoginRequiredMixin, View):
 
         if not text:
             return JsonResponse({"error": "Текст вопроса обязателен"}, status=400)
-        if len(choices_raw) < 2:
-            return JsonResponse({"error": "Нужно минимум 2 варианта ответа"}, status=400)
-
-        q_min = max(0, int(data.get("min") or 0)) if q_type == "multiple" else 1
-        q_max = min(max(1, int(data.get("max") or 1)), len(choices_raw)) if q_type == "multiple" else 1
+        q_min, q_max, error = _question_choice_limits(data, q_type, len(choices_raw))
+        if error:
+            return JsonResponse({"error": error}, status=400)
 
         with transaction.atomic():
             question.text = text
